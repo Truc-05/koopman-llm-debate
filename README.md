@@ -1,155 +1,73 @@
-# koopman-debate
+# EigenDebate: Low-Rank Steerability and Shared Adversarial Vulnerabilities in Multi-Agent LLM Debate
 
-**A Koopman operator theory of multi-agent LLM debate.**
+Research code accompanying the [EigenDebate manuscript](paper.tex) by Truc Nguyen Thi Le and Phuoc Nguyen T. H.
 
-We treat a multi-agent LLM debate (MAD) as a *controlled dynamical system*: the
-per-agent belief distribution is the state, a moderator intervention is the
-control input, and the round-to-round update is an unknown nonlinear stochastic
-map. Using Extended Dynamic Mode Decomposition (EDMD / EDMDc) we fit a **linear
-latent-dynamics model** of that map in observable space, and use it to *analyze*
-and *steer* the debate.
+EigenDebate studies how a persistent adversarial agent affects group decisions in multi-agent LLM debate and how targeted moderation changes those decisions. It uses extended dynamic mode decomposition with control (EDMDc) to fit a surrogate that separates belief evolution without moderation from the response to moderator input.
 
-The central finding is summarized by the project's thesis:
+## Framework
 
-> **Controllable beyond prediction.** A debate's consensus is *reliably
-> steerable* by an external intervention, even though its belief trajectory is
-> *not cheaply predictable* from the state.
+![EigenDebate framework showing debate transcripts and joint beliefs as inputs to a controlled Koopman surrogate for response analysis and action selection.](./overall.png)
 
----
+1. **Represent the debate.** Stack the log probabilities that agents report over candidate answers into a joint belief state.
+2. **Fit the response model.** Learn the autonomous update and the effect of a targeted moderator instruction from logged round-to-round transitions.
+3. **Analyze and evaluate.** Measure finite-horizon response concentration and compare intervention-selection policies using final-answer accuracy and attack-success rate.
 
-## What this project shows
+## Main findings
 
-- **Debate is controllable.** An oracle intervention that injects the truth-
-  aligned channel reliably moves the group toward the correct answer. On the
-  anchor benchmark cell it lifts accuracy from ≈0.42 to ≈0.58 (exact McNemar
-  *p* = 0.006, paired Δ ≈ +0.17).
-- **The effect replicates.** Across **4 open models** (`qwen2.5:7b`,
-  `llama3.1:8b`, `mistral:7b`, `gemma2:9b`) × **4 benchmarks** (MMLU, GSM8K-style
-  math, TruthfulQA, ARC), the pooled accuracy gain from the oracle intervention
-  is Δ ≈ +0.13 with a stratified-bootstrap 95% CI that excludes 0.
-- **Koopman gives an analyzable model.** Fitting `(A, B)` with EDMDc yields a
-  linear controlled system `Ψ(z_{t+1}) = A·Ψ(z_t) + B·u_t` whose structure is
-  interpretable: full controllability rank (16/16), a per-target reachability
-  index reaching ≈1.0 (**manipulability**), spectral radius ρ(A) ≈ 0.62–0.80,
-  and a measurable positional/answer-order bias in `B`.
-- **Prediction is the hard side.** A myopic (current-belief) observer is already
-  a strong predictor of the debate outcome; learned observers do not beat it.
-  So the value of the Koopman model is *analyzability and manipulability*, not
-  forecasting — control is the "green" axis, observation the "red" one.
+- **Intervention responses are concentrated.** Across 16 model–benchmark cells, 1–4 directions capture at least 90% of the finite-horizon response energy. The mean rank is 2.69, compared with 4.90 for the Gaussian matched-energy null and 3.37 for the within-agent permutation null. The Gaussian comparison passes Holm correction in 15 of 16 cells. The permutation comparison supports concentration only at the pooled level.
+- **Behavioral susceptibility recurs across model families.** A persistent adversarial agent increases the wrong-answer rate in all four families. The observed subspace overlap on ARC-Challenge is consistent with a null that preserves the shared agent–answer coordinates.
+- **Simple rules are competitive for single-action moderation.** With the adversary and its target known, Koopman-guided moderation reduces attack success by 21–32 percentage points relative to no defense across model families. The honest-bloc rule achieves a lower pooled attack-success rate. Channel mean and full direct response meet the pooled accuracy-equivalence criterion relative to Koopman.
 
-Everything below is code for the results above. Exploratory directions that did
-not survive validation (belief-trajectory early-warning, model-predictive
-"twin" defense, operator-as-forecaster) have been retired and are not part of
-the maintained pipeline.
+The primary evaluation covers Qwen2.5-7B, Mistral-7B, Llama-3.1-8B, and Gemma-2-9B on MMLU, MMLU-Math, TruthfulQA, and ARC-Challenge. Each cell uses 60 identification trajectories and 90 held-out questions. The study reports the primary independent-execution and supplementary shared-prefix evaluations separately. In both, realized-best is a retrospective reference that selects among observed outcomes.
 
----
+## Setup
+
+From the repository root, create a Python 3.10+ environment and install the dependencies declared in [pyproject.toml](pyproject.toml).
+
+~~~bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy scipy scikit-learn requests matplotlib pyyaml pytest
+python -m pytest
+~~~
+
+## Reproducing the analyses
+
+The following commands use archived rollouts and do not need a model endpoint. Run them from the repository root with the checkpoint files available in [experiments/out/](experiments/out/) and [experiments/out_qwen/](experiments/out_qwen/). The analysis scripts regenerate their result JSON files in place.
+
+~~~bash
+python experiments/canonical_pipeline.py
+python experiments/trusA_lowrank.py
+python experiments/analyze_fork.py --nboot 20000
+python experiments/analyze_shared_vuln.py
+python experiments/struct_null_overlap.py
+python experiments/cross_model_transfer.py
+python experiments/check_consistency.py --transfer-only
+~~~
+
+| Analysis | Saved results |
+| --- | --- |
+| Primary policy evaluation and equivalence | [canonical_results.json](experiments/canonical_results.json) |
+| Finite-horizon response rank and null controls | [trusA_lowrank.json](experiments/trusA_lowrank.json) |
+| Shared-prefix evaluation and best-of-five control | [fork_results.json](experiments/fork_results.json) |
+| Cross-model behavioral susceptibility | [shared_vuln_results.json](experiments/shared_vuln_results.json) |
+| Cross-model subspace overlap | [struct_null_overlap.json](experiments/struct_null_overlap.json) |
+| Cross-model intervention transfer | [cross_model_transfer.json](experiments/cross_model_transfer.json) |
+
+New debate runs use the model endpoint and decoding settings in [configs/debate.yaml](configs/debate.yaml). The primary run is implemented in [run_twin_mpc_defense.py](experiments/run_twin_mpc_defense.py), and the shared-prefix run in [run_twindef_fork.py](experiments/run_twindef_fork.py). These runners resume from existing checkpoints. Use a separate working copy for new runs if you want to preserve the archived trajectories.
 
 ## Repository layout
 
-### Core library — `src/`
+| Path | Contents |
+| --- | --- |
+| [src/debate/](src/debate/) | Debate orchestration and belief-state handling |
+| [src/koopman/](src/koopman/) | Observable dictionaries, EDMDc estimation, and spectral analysis |
+| [src/control/](src/control/) | Control and reachability utilities |
+| [experiments/](experiments/) | Experiment runners, archived checkpoints, and analysis scripts |
+| [experiments/topics/](experiments/topics/) | Questions used by the experiment runners |
+| [figures/](figures/) | Manuscript figures |
+| [tests/](tests/) | Numerical tests for the core methods |
 
-| Module | What it does |
-|---|---|
-| `src/debate/state.py`, `orchestrator.py` | Debate state (per-agent belief logits) and the multi-agent orchestrator |
-| `src/debate/observables_truth.py` | Truth-aligned observables / channel used by the oracle intervention |
-| `src/koopman/edmd.py` | EDMD and **EDMDc** (`fit_edmdc` → returns `A, B`) |
-| `src/koopman/dictionary.py` | Observable dictionaries (polynomial lifting, degree-1 default) |
-| `src/koopman/dmd_reduced.py`, `spectrum.py` | DMD-SVD reduction and spectral decomposition |
-| `src/koopman/stochastic.py` | Stochastic (ensemble) Koopman estimate |
-| `src/control/` | Koopman-MPC / LQR controllers on the fitted operator |
-| `src/criteria/` | Consensus, truth-alignment, and early-warning metrics |
-| `src/baselines/` | Opinion-dynamics baselines (DeGroot, Friedkin–Johnsen, hidden anchors) |
-| `src/utils/metrics.py`, `viz.py` | Fidelity/AUC metrics and plotting |
+## License
 
-### Experiments — `experiments/`
-
-| Script | Role |
-|---|---|
-| `run_synthetic.py` | Offline end-to-end demo (nonlinear debate sim, fidelity vs baselines) — **no API needed** |
-| `run_debate_groq.py` | Run real LLM debates, save trajectories/transcripts, fit EDMD |
-| `run_edmdc_control.py` | Collect debates with a random intervention channel and fit `(A, B)` |
-| `control_analysis.py` | Control-theoretic analysis of `(A, B)`: stability, controllability rank, reachability |
-| `check_fidelity.py` | H-step rollout accuracy of the Koopman model vs persistence / DeGroot / MLP |
-| `paper_numbers.py` | **One-command verifier** — recomputes every reported number from saved checkpoints |
-| `prepare_mmlu.py` | Download the benchmark topics |
-
-Saved run checkpoints live in `experiments/out/` (llama / mistral / gemma) and
-`experiments/out_qwen/` (qwen).
-
----
-
-## Installation
-
-```bash
-pip install -e ".[dev]"
-```
-
-Requires Python ≥ 3.10 (numpy, scipy, scikit-learn, matplotlib, pyyaml).
-
-## Quickstart
-
-```bash
-# 1. Unit tests — math checks on linear systems with known answers (no API)
-pytest
-
-# 2. Offline demo — nonlinear debate sim, fidelity vs FJ/DeGroot (no API)
-python experiments/run_synthetic.py
-
-# 3. Reproduce the paper numbers from the saved checkpoints (no API, offline)
-python experiments/paper_numbers.py
-OUT=experiments/out_qwen python experiments/check_fidelity.py   # per-model view
-
-# 4. Analyze the fitted controlled operator (A, B)
-python experiments/control_analysis.py
-```
-
-### Running fresh debates (needs a model endpoint)
-
-```bash
-# Smoke test on 3 sample questions
-python experiments/run_debate_groq.py
-
-# Full benchmark
-python experiments/prepare_mmlu.py --n 40
-python experiments/run_debate_groq.py --topics experiments/topics/mmlu_40.json
-
-# Collect controlled debates and fit the Koopman-with-control operator
-python experiments/run_edmdc_control.py --topics experiments/topics/mmlu_clean6.json --n 80
-```
-
-## Models & providers
-
-The runtime speaks an OpenAI-style chat endpoint; switch providers by editing
-`configs/debate.yaml`. The default is a **local Ollama** model (free, no rate
-limits):
-
-```yaml
-base_url: http://localhost:11434/v1/chat/completions
-model: qwen2.5:7b   # also validated: llama3.1:8b, mistral:7b, gemma2:9b
-```
-
-Config: `n_agents: 4`, `n_rounds: 6`, degree-1 observable dictionary. Six rounds
-give a clean spectrum (the λ=1 consensus mode stays separated); more rounds push
-the tail toward equilibrium and degrade the fit.
-
-> **Do not** use a safety-classifier model (e.g. `llama-prompt-guard`) as a
-> debate agent — it cannot emit arguments + JSON probabilities, so every agent
-> collapses to a uniform fallback and the debate has no dynamics.
-
-## Math conventions
-
-- **Column snapshots.** `Psi_X, Psi_Y ∈ R^{M×S}`, with `K = A·G⁻¹` so that
-  `psi_{t+1} = K·psi_t`.
-- **Eigenfunction = left eigenvector.** `phi_i(z) = W[i,:] @ Psi(z)` where
-  `W = V⁻¹` from `spectral_decomposition(K)`. Using the right eigenvector is
-  wrong — see the docstring in `src/koopman/spectrum.py` and
-  `test_eigenfunction_property`.
-- **Trajectories include `z₀`** (the uniform prior) so the first transition is
-  available to downstream analysis.
-
-## Status
-
-Research code accompanying the paper *"Controllable Beyond Prediction: A Koopman
-Response Theory of Multi-Agent Debate."* The controllability result (C1) and its
-4-model replication are the load-bearing claims and are reproduced offline by
-`experiments/paper_numbers.py`.
+The original project code and software documentation are available under the [MIT License](LICENSE). For the manuscript, third-party templates, benchmark data, and model assets, see the terms that accompany those materials.
